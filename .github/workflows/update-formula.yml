@@ -15,24 +15,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tap main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
 
       - name: Download and verify release assets
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.client_payload.release_tag }}
         run: |
           set -euo pipefail
           test -n "$TAG"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version="${TAG#v}"
           mkdir -p release-assets
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             archive="bdu-${version}-${target}.tar.gz"
             checksum="${archive}.sha256"
-            gh release download "$TAG" --repo meladark/BDUParser \
-              --pattern "$archive" --pattern "$checksum" --dir release-assets
+            curl --fail --location --silent --show-error \
+              "https://github.com/meladark/BDUParser/releases/download/${TAG}/${archive}" \
+              --output "release-assets/${archive}"
+            curl --fail --location --silent --show-error \
+              "https://github.com/meladark/BDUParser/releases/download/${TAG}/${checksum}" \
+              --output "release-assets/${checksum}"
             (cd release-assets && shasum -a 256 -c "$checksum")
           done
 
@@ -42,6 +46,8 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#v}"
+          current="$(ruby -e 'path="Formula/bdu.rb"; text=File.read(path); puts(text[/version\s+"([^"]+)"/, 1] || "0.0.0")')"
+          ruby -e 'abort "release is older than current formula" if Gem::Version.new(ARGV[0]) < Gem::Version.new(ARGV[1])' "$version" "$current"
           arm_sha="$(awk '{print $1}' "release-assets/bdu-${version}-aarch64-apple-darwin.tar.gz.sha256")"
           intel_sha="$(awk '{print $1}' "release-assets/bdu-${version}-x86_64-apple-darwin.tar.gz.sha256")"
           ruby -e 'abort "bad arm checksum" unless ARGV[0] =~ /\A[0-9a-f]{64}\z/; abort "bad intel checksum" unless ARGV[1] =~ /\A[0-9a-f]{64}\z/' "$arm_sha" "$intel_sha"
