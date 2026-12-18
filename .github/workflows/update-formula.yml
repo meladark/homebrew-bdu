@@ -1,0 +1,82 @@
+name: Update formula from published release
+
+on:
+  repository_dispatch:
+    types: [bdu_release_published]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tap main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download and verify release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.client_payload.release_tag }}
+        run: |
+          set -euo pipefail
+          test -n "$TAG"
+          version="${TAG#v}"
+          mkdir -p release-assets
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            archive="bdu-${version}-${target}.tar.gz"
+            checksum="${archive}.sha256"
+            gh release download "$TAG" --repo meladark/BDUParser \
+              --pattern "$archive" --pattern "$checksum" --dir release-assets
+            (cd release-assets && shasum -a 256 -c "$checksum")
+          done
+
+      - name: Generate formula
+        env:
+          TAG: ${{ github.event.client_payload.release_tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          arm_sha="$(awk '{print $1}' "release-assets/bdu-${version}-aarch64-apple-darwin.tar.gz.sha256")"
+          intel_sha="$(awk '{print $1}' "release-assets/bdu-${version}-x86_64-apple-darwin.tar.gz.sha256")"
+          ruby -e 'abort "bad arm checksum" unless ARGV[0] =~ /\A[0-9a-f]{64}\z/; abort "bad intel checksum" unless ARGV[1] =~ /\A[0-9a-f]{64}\z/' "$arm_sha" "$intel_sha"
+          cat > Formula/bdu.rb <<EOF
+          class Bdu < Formula
+            desc "Analyze CycloneDX SBOMs against BDU"
+            homepage "https://github.com/meladark/BDUParser"
+            version "${version}"
+
+            on_arm do
+              url "https://github.com/meladark/BDUParser/releases/download/${TAG}/bdu-${version}-aarch64-apple-darwin.tar.gz"
+              sha256 "${arm_sha}"
+            end
+
+            on_intel do
+              url "https://github.com/meladark/BDUParser/releases/download/${TAG}/bdu-${version}-x86_64-apple-darwin.tar.gz"
+              sha256 "${intel_sha}"
+            end
+
+            def install
+              bin.install "bdu"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/bdu version")
+            end
+          end
+          EOF
+          ruby -c Formula/bdu.rb
+
+      - name: Commit formula directly to main
+        env:
+          TAG: ${{ github.event.client_payload.release_tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/bdu.rb
+          git diff --cached --quiet && exit 0
+          git commit -m "bdu ${TAG}"
+          git push origin main
