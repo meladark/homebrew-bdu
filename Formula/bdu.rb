@@ -3,14 +3,18 @@ class Bdu < Formula
   homepage "https://github.com/meladark/BDUParser"
   version "0.0.0"
 
-  on_arm do
-    url "https://github.com/meladark/BDUParser/releases/download/v#{version}/bdu-#{version}-aarch64-apple-darwin.tar.gz"
-    sha256 "0" * 64
-  end
+  depends_on :macos
 
-  on_intel do
-    url "https://github.com/meladark/BDUParser/releases/download/v#{version}/bdu-#{version}-x86_64-apple-darwin.tar.gz"
-    sha256 "0" * 64
+  on_macos do
+    on_arm do
+      url "https://github.com/meladark/BDUParser/releases/download/v#{version}/bdu-#{version}-aarch64-apple-darwin.tar.gz"
+      sha256 "0" * 64
+    end
+
+    on_intel do
+      url "https://github.com/meladark/BDUParser/releases/download/v#{version}/bdu-#{version}-x86_64-apple-darwin.tar.gz"
+      sha256 "0" * 64
+    end
   end
 
   def install
