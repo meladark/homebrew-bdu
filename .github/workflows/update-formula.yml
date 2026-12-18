@@ -47,7 +47,10 @@ jobs:
           set -euo pipefail
           version="${TAG#v}"
           current="$(ruby -e 'path="Formula/bdu.rb"; text=File.read(path); puts(text[/version\s+"([^"]+)"/, 1] || "0.0.0")')"
-          ruby -e 'abort "release is older than current formula" if Gem::Version.new(ARGV[0]) < Gem::Version.new(ARGV[1])' "$version" "$current"
+          if ruby -e 'exit(Gem::Version.new(ARGV[0]) <= Gem::Version.new(ARGV[1]) ? 0 : 1)' "$version" "$current"; then
+            echo "Release $version is not newer than formula $current; no-op"
+            exit 0
+          fi
           arm_sha="$(awk '{print $1}' "release-assets/bdu-${version}-aarch64-apple-darwin.tar.gz.sha256")"
           intel_sha="$(awk '{print $1}' "release-assets/bdu-${version}-x86_64-apple-darwin.tar.gz.sha256")"
           ruby -e 'abort "bad arm checksum" unless ARGV[0] =~ /\A[0-9a-f]{64}\z/; abort "bad intel checksum" unless ARGV[1] =~ /\A[0-9a-f]{64}\z/' "$arm_sha" "$intel_sha"
