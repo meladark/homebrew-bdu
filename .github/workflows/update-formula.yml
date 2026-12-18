@@ -9,6 +9,9 @@ permissions:
 
 jobs:
   update:
+    concurrency:
+      group: bdu-formula-main
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tap main
